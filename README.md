@@ -1,187 +1,95 @@
-# AllModels Discord Voice Transcriber
+# Discord Speech by AllModels
 
-A public-install Discord bot that replies to Discord voice messages with an [AllModels.io](https://allmodels.io/) transcript. It is Cloudflare-native: there is no always-on VM, Docker container, or PostgreSQL server to operate.
+<p align="center">
+  <img src="./assets/discord-speech-banner.svg" alt="AllModels and Discord — Voice messages, now readable" width="100%">
+</p>
 
-The bot does not join voice channels and does not perform text-to-speech.
+<p align="center">
+  <a href="https://discord.com/oauth2/authorize?client_id=1537727218338496573">
+    <img src="https://img.shields.io/badge/ADD%20TO%20DISCORD-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Add Discord Speech to your server" height="56">
+  </a>
+</p>
 
-## User experience
+<p align="center"><strong>Turn every Discord voice message into a readable reply—automatically.</strong></p>
 
-1. A member with **Manage Server** runs `/speech setup`.
-2. Discord opens a private modal for the AllModels account email.
-3. AllModels emails a six-digit code. The manager enters it in a second private modal within five minutes.
-4. The Worker encrypts the returned API key and stores it for that Discord server in D1.
-5. The manager runs `/speech model`, chooses a model author, then chooses a synchronous STT model.
-6. New Discord voice messages receive a transcript reply automatically using that server's selected model.
+## Voice messages without stopping the conversation
 
-Each Discord server connects its own AllModels account. `/speech status` validates the connection and shows the active model. `/speech logout` permanently deletes the stored credential and model selection.
+Voice messages are convenient to send, but they are not always convenient to hear. You might be in a meeting, on a train, using Discord without headphones, or simply trying to catch up quickly.
 
-The command descriptions, setup flow, buttons, status output, and errors are localized for all Discord-supported locales. Interaction responses follow the invoking user's Discord locale. Automatic messages use the server locale stored during setup or the most recent `/speech` interaction. Command identifiers remain `/speech setup`, `/speech status`, `/speech model`, and `/speech logout` in every locale.
+Discord Speech listens for voice messages posted in your server and replies with a written transcript. There is nothing new for members to learn: they send voice messages exactly as they do today, and the bot makes them readable for everyone else.
 
-Localization does not alter speech-to-text behavior: transcripts are returned exactly as produced by the selected model, and the model picker continues to show every synchronous multilingual model in the public AllModels catalogue.
+## See it work
 
-## Cloudflare architecture
+1. Someone posts a voice message.
+2. The bot reacts with 🎙️ so everyone knows it is working.
+3. A readable transcript appears as a reply to the original message.
 
-- **Worker HTTP handler:** verifies Discord interaction signatures and implements setup, status, logout, and interactive model-selection flows.
-- **Durable Objects:** one object owns each Discord Gateway shard and its long-lived WebSocket, heartbeats, sequence number, and resumable session state.
-- **D1:** stores encrypted guild credentials, each server's Discord locale, short-lived setup records, transcription job leases, and small runtime configuration records.
-- **Queues:** moves voice-message processing off the Gateway path and supplies retries, backoff, and a dead-letter queue.
-- **Cron trigger:** reconciles the recommended Discord shard count every minute and removes expired D1 records.
+That is it. No special recording command and no need to invite the bot into a voice channel.
 
-The Durable Object count is based on Discord Gateway shards, not customers. A small bot normally has one active Gateway object even if it serves many Discord servers. Because an outgoing Discord WebSocket cannot hibernate, that object remains active and incurs Durable Object duration charges while connected.
+## Get started in a minute
 
-## Discord application setup
+1. **[Add Discord Speech to your server](https://discord.com/oauth2/authorize?client_id=1537727218338496573).**
+2. A server administrator runs `/speech setup`.
+3. Enter the email address for the AllModels account your server will use.
+4. Enter the verification code sent by AllModels.
+5. Post a voice message and watch the transcript appear.
 
-Create an application in the [Discord Developer Portal](https://discord.com/developers/applications), add a bot, and collect:
+Once setup is complete, Discord Speech works automatically in every channel it can access.
 
-- Application ID
-- Interactions public key
-- Bot token
+## Made for real communities
 
-On the **Bot** page, enable the privileged **Message Content Intent**. Discord classifies message attachments as message content; without this intent, voice-message attachments are omitted. A verified public app must also obtain Discord approval for the intent.
+- **Catch up faster.** Skim voice messages instead of playing them one by one.
+- **Read messages anywhere.** Follow conversations in quiet rooms, busy places, or without headphones.
+- **Make voice messages more accessible.** Give more members a comfortable way to participate.
+- **Find conversations later.** Transcripts become regular Discord replies that are easy to revisit.
+- **Welcome international communities.** The bot's menus and messages follow Discord's supported languages.
+- **Choose your transcription model.** Server administrators can browse multilingual speech-to-text models with `/speech model`.
 
-On the **Installation** page:
+Discord Speech starts with `assemblyai/universal-3-5-pro-preview` by default. Your server can choose another available model at any time.
 
-- Enable **Guild Install**.
-- Add the `bot` and `applications.commands` scopes.
-- Request **View Channels**, **Send Messages**, **Read Message History**, and **Add Reactions**.
-- Enable public installation when the app is ready for general use.
+## Simple controls
 
-An installation link can also be constructed by replacing `APPLICATION_ID`:
+| Command | What it does |
+| --- | --- |
+| `/speech setup` | Connects your server to an AllModels account |
+| `/speech status` | Confirms the connection and shows the current model |
+| `/speech model` | Lets an administrator choose a speech-to-text model |
+| `/speech logout` | Disconnects the account and stops new transcriptions |
 
-```text
-https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&permissions=68672&integration_type=0&scope=bot+applications.commands
-```
+Only members who can manage the server can change these settings.
 
-Channel permission overrides still apply, so the bot needs access in every channel where it should transcribe.
-When a configured server sends a voice message, the bot immediately adds a `🎙️` reaction before processing the transcription queue.
+## Your conversations stay yours
 
-## Deploy to Cloudflare
+Voice messages are sent to AllModels only to create the requested transcript. Discord Speech does not keep copies of the audio or transcript.
 
-Requirements: Node.js 22+, a Cloudflare account with Workers enabled, and Wrangler authentication.
+Your server's AllModels credential is encrypted. Running `/speech logout` deletes the connected credential and saved model choice.
 
-```bash
-npm install
-npx wrangler login
-```
+## Frequently asked questions
 
-Create D1 and let Wrangler insert its account-specific ID into `wrangler.jsonc`:
+### Do I need to add the bot to every channel?
 
-```bash
-npx wrangler d1 create discord-speech --binding DB --update-config
-```
+No. Add it to the server once. It will work in every channel where it has permission to view messages and reply. Your existing channel permission settings still apply.
 
-Create the work and dead-letter queues:
+### Does it listen to live voice channels?
 
-```bash
-npx wrangler queues create discord-speech-transcriptions
-npx wrangler queues create discord-speech-transcriptions-dlq
-```
+No. Discord Speech only transcribes voice messages that people post in text channels. It never joins voice calls.
 
-Generate a 32-byte credential-encryption key, then enter all four secrets interactively. Keep a secure backup of the encryption key; losing it makes existing guild credentials unrecoverable.
+### Which languages can it transcribe?
 
-```bash
-openssl rand -base64 32
-npx wrangler secret put DISCORD_APPLICATION_ID
-npx wrangler secret put DISCORD_PUBLIC_KEY
-npx wrangler secret put DISCORD_TOKEN
-npx wrangler secret put BOT_ENCRYPTION_KEY
-```
+That depends on the speech-to-text model selected by your server. Use `/speech model` to browse the available multilingual models.
 
-Apply the D1 schema and deploy:
+### Does it use my AllModels account?
 
-```bash
-npm run db:migrate:remote
-npm run deploy
-```
+Each Discord server connects an AllModels account during setup. Transcription usage and any associated charges belong to that account.
 
-Set the Discord application's **Interactions Endpoint URL** to:
+### Can I turn it off?
 
-```text
-https://YOUR-WORKER.workers.dev/discord/interactions
-```
+Yes. Run `/speech logout` to disconnect the server and stop processing new voice messages.
 
-Register the slash commands. The script loads `.env.discord` and `.dev.vars` when present; alternatively, provide the application ID and token through the process environment.
+<p align="center">
+  <a href="https://discord.com/oauth2/authorize?client_id=1537727218338496573">
+    <img src="https://img.shields.io/badge/ADD%20TO%20DISCORD-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Add Discord Speech to your server" height="56">
+  </a>
+</p>
 
-```bash
-cp .dev.vars.example .dev.vars
-# Fill DISCORD_APPLICATION_ID and DISCORD_TOKEN, then:
-npm run register-commands
-```
-
-Set `DISCORD_GUILD_ID` in the environment for immediate registration in one development server. Omit it to register globally. The cron trigger starts the Discord Gateway shards within about one minute of deployment.
-
-Wrangler can also provision declared D1 and Queue resources automatically on deployment. The explicit creation commands above make the production setup order predictable and allow the D1 migration to run before the Worker begins handling traffic.
-
-## Local development
-
-Copy the local secret template and fill all values:
-
-```bash
-cp .dev.vars.example .dev.vars
-npm run db:migrate:local
-npm run dev
-```
-
-`wrangler dev` uses local D1, Queue, and Durable Object implementations. A public HTTPS tunnel is required if Discord needs to call a locally running interactions endpoint.
-
-## Configuration
-
-Secret values are entered with `wrangler secret put` in production and placed in `.dev.vars` locally.
-
-| Binding or variable | Required | Default | Purpose |
-| --- | --- | --- | --- |
-| `DISCORD_TOKEN` | yes | — | Discord bot token |
-| `DISCORD_APPLICATION_ID` | yes | — | Discord application ID |
-| `DISCORD_PUBLIC_KEY` | yes | — | Verifies interaction requests |
-| `BOT_ENCRYPTION_KEY` | yes | — | Exactly 32 random bytes, base64 encoded |
-| `DB` | yes | — | D1 database binding |
-| `DISCORD_GATEWAY` | yes | — | Gateway shard Durable Object namespace |
-| `TRANSCRIPTION_QUEUE` | yes | — | Queue producer binding |
-| `ALLMODELS_BASE_URL` | yes | `https://api.allmodels.io` | AllModels API origin |
-| `ALLMODELS_STT_MODEL` | yes | `assemblyai/universal-3-5-pro-preview` | Default STT model until a server chooses one with `/speech model` |
-| `GATEWAY_SHARD_COUNT` | yes | `auto` | Discord recommended shard count, or an explicit positive integer |
-| `MAX_AUDIO_BYTES` | yes | `26214400` | Maximum downloaded voice-message size |
-| `MAX_AUDIO_DURATION_SECONDS` | yes | `1200` | Maximum voice-message duration |
-
-`/speech model` reads the public AllModels `GET /v1/models` catalogue, shows model authors, then stores the selected synchronous STT model per Discord server in D1.
-
-## Security and data handling
-
-- AllModels API keys are encrypted with AES-256-GCM before D1 storage. The master key is a Cloudflare Worker secret.
-- Discord interactions are verified with Ed25519 before their bodies are parsed or acted on.
-- Verification emails are stored only in five-minute setup records. Verification codes are never stored.
-- Audio is bounded, streamed from Discord to AllModels, and never written to D1 or Durable Object storage.
-- Transcripts are sent directly to Discord and are not retained by the bot.
-- D1 stores the server locale, message IDs, and job status for localization and deduplication; cleanup removes job records after 30 days.
-- Queue payloads contain Discord attachment URLs and message metadata while a job is pending or retrying.
-- Logs contain operational IDs and status codes, never API keys, emails, codes, audio, transcripts, or upstream response bodies.
-- Replies disable mention parsing, so transcript text cannot trigger `@everyone`, role, or user notifications.
-- Reply requests use Discord-enforced nonces, reducing duplicate messages after ambiguous network or database failures.
-
-## Operations
-
-- `GET /healthz` reports that the Worker is serving requests.
-- `GET /readyz` returns `200` only when all configured Discord Gateway shards are ready; it returns `503` during startup or a Gateway outage.
-- Failed transcription jobs retry with backoff. Permanent failures and exhausted retries receive a user-facing Discord reply and are acknowledged. Queue-level failures can land in `discord-speech-transcriptions-dlq`.
-- The Gateway session ID and sequence are persisted in each Durable Object so a restarted object can attempt Discord session resume.
-- Shards use Discord's recommended count from `GET /gateway/bot` unless `GATEWAY_SHARD_COUNT` overrides it.
-
-## Quality checks
-
-```bash
-npm run check
-npm test
-npm run deploy:dry-run
-```
-
-The tests run inside Cloudflare's Workers runtime with isolated local D1 and Durable Object storage.
-
-## AllModels API flow
-
-- `POST /account/agent-signup` sends the email code.
-- `POST /account/agent-signup/verify` exchanges the code for an API key.
-- `GET /account/balance` powers `/speech status`.
-- `GET /v1/models` powers the public `/speech model` author and model picker.
-- `POST /oai/audio/transcriptions` streams each Discord voice message to the configured model.
-
-These routes implement the AllModels agentic setup and speech-to-text flow; there is no text-to-speech path in this version.
+<p align="center"><sub>Discord is a trademark of Discord Inc. Discord Speech is created by AllModels and is not sponsored or endorsed by Discord.</sub></p>
