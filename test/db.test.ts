@@ -5,9 +5,11 @@ import {
   completeSetup,
   finishJob,
   getEncryptedApiKey,
+  getGuildLocale,
   getGuildSttModel,
   getPendingSetup,
   savePendingSetup,
+  setGuildLocale,
   setGuildSttModel,
 } from "../src/db.js";
 
@@ -21,10 +23,13 @@ describe("D1 setup state", () => {
       email: "owner@example.com",
     });
 
-    await completeSetup(env.DB, pending.id, "guild-1", "user-1", "v1.iv.ciphertext");
+    await completeSetup(env.DB, pending.id, "guild-1", "user-1", "v1.iv.ciphertext", "ja");
 
     expect(await getPendingSetup(env.DB, pending.id)).toBeNull();
     expect(await getEncryptedApiKey(env.DB, "guild-1")).toBe("v1.iv.ciphertext");
+    expect(await getGuildLocale(env.DB, "guild-1")).toBe("ja");
+    expect(await setGuildLocale(env.DB, "guild-1", "fr")).toBe(true);
+    expect(await getGuildLocale(env.DB, "guild-1")).toBe("fr");
     expect(await getGuildSttModel(env.DB, "guild-1")).toBeNull();
     expect(await setGuildSttModel(env.DB, "guild-1", "openai/gpt-4o-transcribe")).toBe(true);
     expect(await getGuildSttModel(env.DB, "guild-1")).toBe("openai/gpt-4o-transcribe");
@@ -32,10 +37,12 @@ describe("D1 setup state", () => {
 
   it("does not store a credential for a missing pending setup", async () => {
     await expect(
-      completeSetup(env.DB, "missing", "guild-2", "user-2", "v1.iv.ciphertext"),
+      completeSetup(env.DB, "missing", "guild-2", "user-2", "v1.iv.ciphertext", "en-US"),
     ).rejects.toThrow("Pending setup was not completed");
 
     expect(await getEncryptedApiKey(env.DB, "guild-2")).toBeNull();
+    expect(await getGuildLocale(env.DB, "guild-2")).toBeNull();
+    expect(await setGuildLocale(env.DB, "guild-2", "ja")).toBe(false);
     expect(await setGuildSttModel(env.DB, "guild-2", "deepgram/nova-3")).toBe(false);
   });
 });

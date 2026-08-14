@@ -14,9 +14,12 @@ import {
   getGuildSttModel,
   getPendingSetup,
   savePendingSetup,
+  setGuildLocale,
   setGuildSttModel,
 } from "./db.js";
 import { editOriginalInteraction } from "./discord-api.js";
+import { formatUsd, normalizeLocale, translate } from "./i18n.js";
+import type { DiscordLocale, MessageKey } from "./i18n.js";
 import { errorName, log } from "./log.js";
 
 const INTERACTION_PING = 1;
@@ -41,6 +44,11 @@ const MAX_INTERACTION_BYTES = 1024 * 1024;
 const MAX_SELECT_OPTIONS = 25;
 
 type Interaction = Record<string, unknown>;
+
+const COMMAND_PARAMS = {
+  setupCommand: "`/speech setup`",
+  modelCommand: "`/speech model`",
+} as const;
 
 export async function handleDiscordInteraction(
   request: Request,
@@ -71,30 +79,33 @@ export async function handleDiscordInteraction(
 
   if (interaction.type === INTERACTION_PING) return interactionResponse(RESPONSE_PONG);
   if (!isManagerInteraction(interaction)) {
-    return ephemeralMessage("Only a server manager can configure AllModels transcription.");
+    return localizedEphemeral(interaction, "managerOnly");
   }
+
+  const guildId = stringField(interaction, "guild_id");
+  if (guildId) ctx.waitUntil(setGuildLocale(env.DB, guildId, serverLocale(interaction)).then(() => undefined));
 
   try {
     if (interaction.type === INTERACTION_COMMAND) return handleCommand(interaction, env, ctx);
     if (interaction.type === INTERACTION_COMPONENT) return await handleComponent(interaction, env, ctx);
     if (interaction.type === INTERACTION_MODAL) return handleModal(interaction, env, ctx);
-    return ephemeralMessage("Unsupported interaction.");
+    return localizedEphemeral(interaction, "unsupported");
   } catch (error) {
     log("error", "Discord interaction failed", {
       error: errorName(error),
       interactionId: stringField(interaction, "id"),
       guildId: stringField(interaction, "guild_id"),
     });
-    return ephemeralMessage("Something went wrong. No credentials were changed; please try again.");
+    return localizedEphemeral(interaction, "genericError");
   }
 }
 
 function handleCommand(interaction: Interaction, env: Env, ctx: ExecutionContext): Response {
   const command = getCommandName(interaction);
-  if (command !== "speech") return ephemeralMessage("Unknown command.");
+  if (command !== "speech") return localizedEphemeral(interaction, "unknownCommand");
 
   const subcommand = getSubcommand(interaction);
-  if (subcommand === "setup") return emailModal();
+  if (subcommand === "setup") return emailModal(userLocale(interaction));
   if (subcommand === "status") {
     ctx.waitUntil(runStatus(interaction, env));
     return deferredEphemeral();
@@ -107,20 +118,20 @@ function handleCommand(interaction: Interaction, env: Env, ctx: ExecutionContext
     const guildId = requiredString(interaction, "guild_id");
     const userId = interactionUserId(interaction);
     return interactionResponse(RESPONSE_MESSAGE, {
-      content: "This logs the server out by permanently deleting its encrypted AllModels API key and model selection. New voice messages will no longer be transcribed.",
+      content: localized(interaction, "logoutPrompt"),
       flags: EPHEMERAL,
       components: [{
         type: 1,
         components: [{
           type: 2,
           style: 4,
-          label: "Log out",
+          label: localized(interaction, "logoutButton"),
           custom_id: `${LOGOUT_PREFIX}${guildId}:${userId}`,
         }],
       }],
     });
   }
-  return ephemeralMessage("Unknown speech command.");
+  return localizedEphemeral(interaction, "unknownCommand");
 }
 
 async function handleComponent(interaction: Interaction, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -129,29 +140,29 @@ async function handleComponent(interaction: Interaction, env: Env, ctx: Executio
     const pendingId = customId.slice(CODE_BUTTON_PREFIX.length);
     const pending = await getPendingSetup(env.DB, pendingId);
     if (!pending || pending.guildId !== requiredString(interaction, "guild_id") || pending.userId !== interactionUserId(interaction)) {
-      return ephemeralMessage("That setup request expired or belongs to another manager. Run `/speech setup` again.");
+      return localizedEphemeral(interaction, "setupExpired", COMMAND_PARAMS);
     }
-    return codeModal(pending.id);
+    return codeModal(userLocale(interaction), pending.id);
   }
 
   if (customId.startsWith(LOGOUT_PREFIX)) {
     const [guildId, userId] = customId.slice(LOGOUT_PREFIX.length).split(":");
     if (guildId !== stringField(interaction, "guild_id") || userId !== interactionUserId(interaction)) {
-      return ephemeralMessage("That confirmation is not for you.");
+      return localizedEphemeral(interaction, "notForYou");
     }
     const removed = await deleteCredential(env.DB, guildId);
     log("info", "AllModels logged out from guild", { guildId });
     return interactionResponse(RESPONSE_UPDATE_MESSAGE, {
       content: removed
-        ? "Logged out. The stored credential and model selection were deleted; new voice messages will be ignored."
-        : "This server was already logged out.",
+        ? localized(interaction, "loggedOut")
+        : localized(interaction, "alreadyLoggedOut"),
       components: [],
     });
   }
 
   if (customId.startsWith(MODEL_AUTHOR_PREFIX)) {
     const userId = customId.slice(MODEL_AUTHOR_PREFIX.length);
-    if (userId !== interactionUserId(interaction)) return ephemeralMessage("That model picker is not for you.");
+    if (userId !== interactionUserId(interaction)) return localizedEphemeral(interaction, "notForYou");
     const author = selectedComponentValue(interaction);
     ctx.waitUntil(runModelsForAuthor(interaction, env, author));
     return deferredUpdate();
@@ -162,18 +173,18 @@ async function handleComponent(interaction: Interaction, env: Env, ctx: Executio
     const separator = ownerAndAuthor.indexOf(":");
     const userId = separator < 0 ? "" : ownerAndAuthor.slice(0, separator);
     const encodedAuthor = separator < 0 ? "" : ownerAndAuthor.slice(separator + 1);
-    if (userId !== interactionUserId(interaction)) return ephemeralMessage("That model picker is not for you.");
+    if (userId !== interactionUserId(interaction)) return localizedEphemeral(interaction, "notForYou");
     let author: string;
     try {
       author = decodeURIComponent(encodedAuthor);
     } catch {
-      return ephemeralMessage("That model picker is invalid. Run `/speech model` again.");
+      return localizedEphemeral(interaction, "pickerInvalid", COMMAND_PARAMS);
     }
     const model = selectedComponentValue(interaction);
     ctx.waitUntil(runModelSelection(interaction, env, author, model));
     return deferredUpdate();
   }
-  return ephemeralMessage("Unsupported action.");
+  return localizedEphemeral(interaction, "unsupported");
 }
 
 function handleModal(interaction: Interaction, env: Env, ctx: ExecutionContext): Response {
@@ -186,16 +197,17 @@ function handleModal(interaction: Interaction, env: Env, ctx: ExecutionContext):
     ctx.waitUntil(runCodeVerification(interaction, env, customId.slice(CODE_MODAL_PREFIX.length)));
     return deferredEphemeral();
   }
-  return ephemeralMessage("Unsupported setup form.");
+  return localizedEphemeral(interaction, "unsupported");
 }
 
 async function runEmailSetup(interaction: Interaction, env: Env): Promise<void> {
   const token = requiredString(interaction, "token");
   const guildId = requiredString(interaction, "guild_id");
   const userId = interactionUserId(interaction);
+  const locale = userLocale(interaction);
   const email = modalValue(interaction, "email").trim().toLowerCase();
   if (!isValidEmail(email)) {
-    await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, { content: "Enter a valid email address." });
+    await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, { content: translate(locale, "invalidEmail") });
     return;
   }
 
@@ -203,13 +215,13 @@ async function runEmailSetup(interaction: Interaction, env: Env): Promise<void> 
     await requestSignupCode(env.ALLMODELS_BASE_URL, email);
     const pending = await savePendingSetup(env.DB, guildId, userId, email);
     await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-      content: "AllModels sent a six-digit code to that address. It expires in five minutes.",
+      content: translate(locale, "codeSent"),
       components: [{
         type: 1,
         components: [{
           type: 2,
           style: 1,
-          label: "Enter verification code",
+          label: translate(locale, "enterCode"),
           custom_id: `${CODE_BUTTON_PREFIX}${pending.id}`,
         }],
       }],
@@ -221,7 +233,7 @@ async function runEmailSetup(interaction: Interaction, env: Env): Promise<void> 
       guildId,
     });
     await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-      content: "AllModels could not send a verification code. Please wait a moment and try again.",
+      content: translate(locale, "codeSendFailed"),
       components: [],
     });
   }
@@ -231,10 +243,11 @@ async function runCodeVerification(interaction: Interaction, env: Env, pendingId
   const token = requiredString(interaction, "token");
   const guildId = requiredString(interaction, "guild_id");
   const userId = interactionUserId(interaction);
+  const locale = userLocale(interaction);
   const code = modalValue(interaction, "code").trim();
   if (!/^\d{6}$/.test(code)) {
     await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-      content: "The verification code must contain exactly six digits.",
+      content: translate(locale, "invalidCode"),
     });
     return;
   }
@@ -242,7 +255,7 @@ async function runCodeVerification(interaction: Interaction, env: Env, pendingId
   const pending = await getPendingSetup(env.DB, pendingId);
   if (!pending || pending.guildId !== guildId || pending.userId !== userId) {
     await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-      content: "That setup request expired. Run `/speech setup` again.",
+      content: translate(locale, "setupExpired", COMMAND_PARAMS),
     });
     return;
   }
@@ -250,9 +263,12 @@ async function runCodeVerification(interaction: Interaction, env: Env, pendingId
   try {
     const apiKey = await verifySignupCode(env.ALLMODELS_BASE_URL, pending.email, code);
     const encryptedApiKey = await encryptSecret(apiKey, env.BOT_ENCRYPTION_KEY);
-    await completeSetup(env.DB, pending.id, guildId, userId, encryptedApiKey);
+    await completeSetup(env.DB, pending.id, guildId, userId, encryptedApiKey, serverLocale(interaction));
     await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-      content: `Connected. New voice messages will receive an automatic transcript reply using \`${env.ALLMODELS_STT_MODEL}\`. Run \`/speech model\` to choose a different speech-to-text model.`,
+      content: translate(locale, "connected", {
+        ...COMMAND_PARAMS,
+        model: `\`${env.ALLMODELS_STT_MODEL}\``,
+      }),
       components: [],
     });
     log("info", "AllModels configured for guild", { guildId });
@@ -263,7 +279,7 @@ async function runCodeVerification(interaction: Interaction, env: Env, pendingId
       guildId,
     });
     await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-      content: "AllModels could not verify that code. Run `/speech setup` and request a new code.",
+      content: translate(locale, "codeVerifyFailed", COMMAND_PARAMS),
       components: [],
     });
   }
@@ -272,10 +288,11 @@ async function runCodeVerification(interaction: Interaction, env: Env, pendingId
 async function runStatus(interaction: Interaction, env: Env): Promise<void> {
   const token = requiredString(interaction, "token");
   const guildId = requiredString(interaction, "guild_id");
+  const locale = userLocale(interaction);
   const encryptedApiKey = await getEncryptedApiKey(env.DB, guildId);
   if (!encryptedApiKey) {
     await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-      content: "Not connected. Run `/speech setup` to enable voice-message transcription.",
+      content: translate(locale, "notConnected", COMMAND_PARAMS),
     });
     return;
   }
@@ -284,14 +301,19 @@ async function runStatus(interaction: Interaction, env: Env): Promise<void> {
     const balance = await getAccountBalance(env.ALLMODELS_BASE_URL, apiKey);
     const selectedModel = await getGuildSttModel(env.DB, guildId);
     const model = selectedModel ?? env.ALLMODELS_STT_MODEL;
+    const defaultMarker = selectedModel ? "" : ` (${translate(locale, "defaultLabel")})`;
     const details = [
-      "Connection: active",
-      `Speech-to-text model: ${model}${selectedModel ? "" : " (default)"}`,
-      `Account state: ${balance.state}`,
+      translate(locale, "connectionActive"),
+      translate(locale, "sttModelLine", { model, defaultMarker }),
+      translate(locale, "accountStateLine", { state: balance.state }),
     ];
-    if (balance.paidBalanceUsd !== null) details.push(`Paid balance: $${balance.paidBalanceUsd.toFixed(2)}`);
+    if (balance.paidBalanceUsd !== null) {
+      details.push(translate(locale, "paidBalanceLine", { amount: formatUsd(locale, balance.paidBalanceUsd) }));
+    }
     if (balance.promotionalCredits !== null) {
-      details.push(`Promotional balance: $${(balance.promotionalCredits / 1_000_000).toFixed(2)}`);
+      details.push(translate(locale, "promotionalBalanceLine", {
+        amount: formatUsd(locale, balance.promotionalCredits / 1_000_000),
+      }));
     }
     await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, { content: details.join("\n") });
   } catch (error) {
@@ -301,7 +323,7 @@ async function runStatus(interaction: Interaction, env: Env): Promise<void> {
       guildId,
     });
     await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-      content: "A credential is stored, but AllModels could not validate it. Run `/speech setup` to reconnect.",
+      content: translate(locale, "credentialInvalid", COMMAND_PARAMS),
     });
   }
 }
@@ -310,9 +332,10 @@ async function runModelAuthors(interaction: Interaction, env: Env): Promise<void
   const token = requiredString(interaction, "token");
   const guildId = requiredString(interaction, "guild_id");
   const userId = interactionUserId(interaction);
+  const locale = userLocale(interaction);
   if (!(await getEncryptedApiKey(env.DB, guildId))) {
     await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-      content: "This server is not signed in to AllModels. Run `/speech setup` first.",
+      content: translate(locale, "signInFirst", COMMAND_PARAMS),
       components: [],
     });
     return;
@@ -323,7 +346,7 @@ async function runModelAuthors(interaction: Interaction, env: Env): Promise<void
     const authors = modelAuthors(models);
     if (authors.length === 0) {
       await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-        content: "AllModels did not return any synchronous speech-to-text models.",
+        content: translate(locale, "noModels"),
         components: [],
       });
       return;
@@ -332,22 +355,27 @@ async function runModelAuthors(interaction: Interaction, env: Env): Promise<void
     const currentModel = selectedModel ?? env.ALLMODELS_STT_MODEL;
     const visibleAuthors = authors.slice(0, MAX_SELECT_OPTIONS);
     const extra = authors.length > visibleAuthors.length
-      ? ` Showing the first ${visibleAuthors.length} of ${authors.length} authors.`
+      ? ` ${translate(locale, "authorsTruncated", { visible: visibleAuthors.length, total: authors.length })}`
       : "";
+    const defaultMarker = selectedModel ? "" : ` (${translate(locale, "defaultLabel")})`;
     await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-      content: `Current speech-to-text model: \`${currentModel}\`${selectedModel ? "" : " (default)"}. Choose a model author.${extra}`,
+      content: translate(locale, "chooseAuthor", {
+        model: `\`${currentModel}\``,
+        defaultMarker,
+        extra,
+      }),
       components: [{
         type: 1,
         components: [{
           type: 3,
           custom_id: `${MODEL_AUTHOR_PREFIX}${userId}`,
-          placeholder: "Choose a model author",
+          placeholder: translate(locale, "chooseAuthorPlaceholder"),
           min_values: 1,
           max_values: 1,
           options: visibleAuthors.map(({ author, count }) => ({
             label: author,
             value: author,
-            description: `${count} synchronous STT model${count === 1 ? "" : "s"}`,
+            description: translate(locale, "modelCount", { count }),
           })),
         }],
       }],
@@ -360,9 +388,10 @@ async function runModelAuthors(interaction: Interaction, env: Env): Promise<void
 async function runModelsForAuthor(interaction: Interaction, env: Env, author: string): Promise<void> {
   const token = requiredString(interaction, "token");
   const guildId = requiredString(interaction, "guild_id");
+  const locale = userLocale(interaction);
   if (!(await getEncryptedApiKey(env.DB, guildId))) {
     await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-      content: "This server is no longer signed in. Run `/speech setup` first.",
+      content: translate(locale, "signInFirst", COMMAND_PARAMS),
       components: [],
     });
     return;
@@ -373,7 +402,7 @@ async function runModelsForAuthor(interaction: Interaction, env: Env, author: st
     const models = catalogue.filter((model) => model.author === author).slice(0, MAX_SELECT_OPTIONS);
     if (models.length === 0) {
       await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-        content: "That author no longer has a synchronous speech-to-text model. Run `/speech model` again.",
+        content: translate(locale, "authorNoModels", COMMAND_PARAMS),
         components: [],
       });
       return;
@@ -382,20 +411,26 @@ async function runModelsForAuthor(interaction: Interaction, env: Env, author: st
     const customId = `${MODEL_SELECT_PREFIX}${interactionUserId(interaction)}:${encodeURIComponent(author)}`;
     if (customId.length > 100) throw new Error("Model author identifier is too long for Discord");
     await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-      content: `Choose a speech-to-text model by **${escapeDiscord(author)}**. Current model: \`${currentModel}\`.`,
+      content: translate(locale, "chooseModel", {
+        author: `**${escapeDiscord(author)}**`,
+        model: `\`${currentModel}\``,
+      }),
       components: [{
         type: 1,
         components: [{
           type: 3,
           custom_id: customId,
-          placeholder: "Choose a speech-to-text model",
+          placeholder: translate(locale, "chooseModelPlaceholder"),
           min_values: 1,
           max_values: 1,
           options: models.map((model) => ({
             label: model.name,
             value: model.id,
             description: truncate(
-              `Providers: ${model.providers.filter((provider) => provider.synchronous).map((provider) => provider.id).join(", ")}`,
+              translate(locale, "providers", {
+                providers: model.providers.filter((provider) => provider.synchronous)
+                  .map((provider) => provider.id).join(", "),
+              }),
               100,
             ),
             default: model.id === currentModel,
@@ -416,26 +451,27 @@ async function runModelSelection(
 ): Promise<void> {
   const token = requiredString(interaction, "token");
   const guildId = requiredString(interaction, "guild_id");
+  const locale = userLocale(interaction);
   try {
     const models = await listSttModels(env.ALLMODELS_BASE_URL);
     const model = models.find((candidate) => candidate.author === author && candidate.id === selectedModel);
     if (!model) {
       await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-        content: "That speech-to-text model is no longer available. Run `/speech model` again.",
+        content: translate(locale, "modelUnavailable", COMMAND_PARAMS),
         components: [],
       });
       return;
     }
     if (!(await setGuildSttModel(env.DB, guildId, model.id))) {
       await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-        content: "This server is no longer signed in. Run `/speech setup` first.",
+        content: translate(locale, "signInFirst", COMMAND_PARAMS),
         components: [],
       });
       return;
     }
     log("info", "Guild speech-to-text model changed", { guildId, model: model.id });
     await editOriginalInteraction(env.DISCORD_APPLICATION_ID, token, {
-      content: `Speech-to-text model set to \`${model.id}\`. New voice messages will use this model.`,
+      content: translate(locale, "modelSet", { model: `\`${model.id}\`` }),
       components: [],
     });
   } catch (error) {
@@ -457,7 +493,7 @@ async function reportModelPickerError(
     action,
   });
   await editOriginalInteraction(env.DISCORD_APPLICATION_ID, requiredString(interaction, "token"), {
-    content: `AllModels could not ${action}. Please run \`/speech model\` and try again.`,
+    content: localized(interaction, "modelOperationFailed", COMMAND_PARAMS),
     components: [],
   });
 }
@@ -470,16 +506,16 @@ function modelAuthors(models: SttModel[]): Array<{ author: string; count: number
     .map(([author, count]) => ({ author, count }));
 }
 
-function emailModal(): Response {
+function emailModal(locale: DiscordLocale): Response {
   return interactionResponse(RESPONSE_MODAL, {
     custom_id: EMAIL_MODAL_ID,
-    title: "Connect AllModels",
+    title: translate(locale, "emailTitle"),
     components: [{
       type: 1,
       components: [{
         type: 4,
         custom_id: "email",
-        label: "AllModels account email",
+        label: translate(locale, "emailLabel"),
         style: 1,
         required: true,
         max_length: 254,
@@ -489,16 +525,16 @@ function emailModal(): Response {
   });
 }
 
-function codeModal(pendingId: string): Response {
+function codeModal(locale: DiscordLocale, pendingId: string): Response {
   return interactionResponse(RESPONSE_MODAL, {
     custom_id: `${CODE_MODAL_PREFIX}${pendingId}`,
-    title: "Verify AllModels",
+    title: translate(locale, "codeTitle"),
     components: [{
       type: 1,
       components: [{
         type: 4,
         custom_id: "code",
-        label: "Six-digit AllModels code",
+        label: translate(locale, "codeLabel"),
         style: 1,
         required: true,
         min_length: 6,
@@ -586,6 +622,30 @@ function deferredUpdate(): Response {
 
 function ephemeralMessage(content: string): Response {
   return interactionResponse(RESPONSE_MESSAGE, { content, flags: EPHEMERAL });
+}
+
+function localized(
+  interaction: Interaction,
+  key: MessageKey,
+  params: Readonly<Record<string, string | number>> = {},
+): string {
+  return translate(userLocale(interaction), key, params);
+}
+
+function localizedEphemeral(
+  interaction: Interaction,
+  key: MessageKey,
+  params: Readonly<Record<string, string | number>> = {},
+): Response {
+  return ephemeralMessage(localized(interaction, key, params));
+}
+
+function userLocale(interaction: Interaction): DiscordLocale {
+  return normalizeLocale(interaction.locale);
+}
+
+function serverLocale(interaction: Interaction): DiscordLocale {
+  return normalizeLocale(interaction.guild_locale ?? interaction.locale);
 }
 
 function interactionResponse(type: number, data?: Record<string, unknown>): Response {

@@ -15,11 +15,15 @@ The bot does not join voice channels and does not perform text-to-speech.
 
 Each Discord server connects its own AllModels account. `/speech status` validates the connection and shows the active model. `/speech logout` permanently deletes the stored credential and model selection.
 
+The command descriptions, setup flow, buttons, status output, and errors are localized for all Discord-supported locales. Interaction responses follow the invoking user's Discord locale. Automatic messages use the server locale stored during setup or the most recent `/speech` interaction. Command identifiers remain `/speech setup`, `/speech status`, `/speech model`, and `/speech logout` in every locale.
+
+Localization does not alter speech-to-text behavior: transcripts are returned exactly as produced by the selected model, and the model picker continues to show every synchronous multilingual model in the public AllModels catalogue.
+
 ## Cloudflare architecture
 
 - **Worker HTTP handler:** verifies Discord interaction signatures and implements setup, status, logout, and interactive model-selection flows.
 - **Durable Objects:** one object owns each Discord Gateway shard and its long-lived WebSocket, heartbeats, sequence number, and resumable session state.
-- **D1:** stores encrypted guild credentials, short-lived setup records, transcription job leases, and small runtime configuration records.
+- **D1:** stores encrypted guild credentials, each server's Discord locale, short-lived setup records, transcription job leases, and small runtime configuration records.
 - **Queues:** moves voice-message processing off the Gateway path and supplies retries, backoff, and a dead-letter queue.
 - **Cron trigger:** reconciles the recommended Discord shard count every minute and removes expired D1 records.
 
@@ -148,7 +152,7 @@ Secret values are entered with `wrangler secret put` in production and placed in
 - Verification emails are stored only in five-minute setup records. Verification codes are never stored.
 - Audio is bounded, streamed from Discord to AllModels, and never written to D1 or Durable Object storage.
 - Transcripts are sent directly to Discord and are not retained by the bot.
-- D1 stores message IDs and job status for deduplication; cleanup removes records after 30 days.
+- D1 stores the server locale, message IDs, and job status for localization and deduplication; cleanup removes job records after 30 days.
 - Queue payloads contain Discord attachment URLs and message metadata while a job is pending or retrying.
 - Logs contain operational IDs and status codes, never API keys, emails, codes, audio, transcripts, or upstream response bodies.
 - Replies disable mention parsing, so transcript text cannot trigger `@everyone`, role, or user notifications.

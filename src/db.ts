@@ -55,12 +55,13 @@ export async function completeSetup(
   guildId: string,
   userId: string,
   encryptedApiKey: string,
+  locale: string,
 ): Promise<void> {
   const now = Date.now();
   const result = await db.batch([
     db.prepare(
-      `INSERT INTO guild_credentials (guild_id, encrypted_api_key, configured_by, created_at, updated_at)
-       SELECT ?, ?, ?, ?, ?
+      `INSERT INTO guild_credentials (guild_id, encrypted_api_key, configured_by, locale, created_at, updated_at)
+       SELECT ?, ?, ?, ?, ?, ?
        WHERE EXISTS (
          SELECT 1 FROM pending_setups
          WHERE id = ? AND guild_id = ? AND user_id = ? AND expires_at > ?
@@ -68,8 +69,9 @@ export async function completeSetup(
        ON CONFLICT (guild_id) DO UPDATE SET
          encrypted_api_key = excluded.encrypted_api_key,
          configured_by = excluded.configured_by,
+         locale = excluded.locale,
          updated_at = excluded.updated_at`,
-    ).bind(guildId, encryptedApiKey, userId, now, now, pendingId, guildId, userId, now),
+    ).bind(guildId, encryptedApiKey, userId, locale, now, now, pendingId, guildId, userId, now),
     db.prepare("DELETE FROM pending_setups WHERE id = ? AND guild_id = ? AND user_id = ?")
       .bind(pendingId, guildId, userId),
   ]);
@@ -90,6 +92,20 @@ export async function getGuildSttModel(db: D1Database, guildId: string): Promise
     "SELECT stt_model FROM guild_credentials WHERE guild_id = ?",
   ).bind(guildId).first<{ stt_model: string | null }>();
   return row?.stt_model ?? null;
+}
+
+export async function getGuildLocale(db: D1Database, guildId: string): Promise<string | null> {
+  const row = await db.prepare(
+    "SELECT locale FROM guild_credentials WHERE guild_id = ?",
+  ).bind(guildId).first<{ locale: string }>();
+  return row?.locale ?? null;
+}
+
+export async function setGuildLocale(db: D1Database, guildId: string, locale: string): Promise<boolean> {
+  const result = await db.prepare(
+    "UPDATE guild_credentials SET locale = ?, updated_at = ? WHERE guild_id = ?",
+  ).bind(locale, Date.now(), guildId).run();
+  return result.meta.changes === 1;
 }
 
 export async function setGuildSttModel(db: D1Database, guildId: string, model: string): Promise<boolean> {

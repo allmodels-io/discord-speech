@@ -1,7 +1,9 @@
 import { AllModelsError, transcribeAudio } from "./allmodels.js";
 import { decryptSecret } from "./crypto.js";
-import { claimJob, finishJob, getEncryptedApiKey, getGuildSttModel, recordChunkSent } from "./db.js";
+import { claimJob, finishJob, getEncryptedApiKey, getGuildLocale, getGuildSttModel, recordChunkSent } from "./db.js";
 import { DiscordApiError, replyToMessage } from "./discord-api.js";
+import { DEFAULT_LOCALE, normalizeLocale, translate } from "./i18n.js";
+import type { DiscordLocale } from "./i18n.js";
 import { errorName, log } from "./log.js";
 import type { VoiceMessageJob } from "./types.js";
 
@@ -76,6 +78,7 @@ async function processJob(job: VoiceMessageJob, env: Env): Promise<void> {
     return;
   }
   const apiKey = await decryptSecret(encryptedApiKey, env.BOT_ENCRYPTION_KEY);
+  const locale = normalizeLocale(await getGuildLocale(env.DB, job.guildId));
   const model = await getGuildSttModel(env.DB, job.guildId) ?? env.ALLMODELS_STT_MODEL;
   const audio = await downloadAudio(job.attachment.url, maxBytes);
   const transcript = await transcribeAudio(
@@ -87,7 +90,7 @@ async function processJob(job: VoiceMessageJob, env: Env): Promise<void> {
     job.attachment.contentType,
     maxBytes,
   );
-  const chunks = splitTranscript(transcript);
+  const chunks = splitTranscript(transcript, locale);
 
   for (let index = claim.chunksSent; index < chunks.length; index += 1) {
     const chunk = chunks[index];
@@ -134,13 +137,14 @@ async function downloadAudio(url: string, maxBytes: number): Promise<Response> {
 }
 
 async function sendTerminalError(job: VoiceMessageJob, env: Env, error: unknown): Promise<void> {
-  let content = "I couldn't transcribe this voice message right now.";
+  const locale = normalizeLocale(await getGuildLocale(env.DB, job.guildId));
+  let content = translate(locale, "transcribeFailed");
   if (error instanceof AudioDownloadError && error.permanent) {
     content = error.message.includes("long")
-      ? "I couldn't transcribe this voice message because it is too long."
-      : "I couldn't transcribe this voice message because its file is too large or unavailable.";
+      ? translate(locale, "tooLong")
+      : translate(locale, "fileUnavailable");
   } else if (error instanceof AllModelsError && (error.status === 401 || error.status === 403)) {
-    content = "Transcription is unavailable because this server's AllModels connection needs attention. A server manager can run `/speech setup`.";
+    content = translate(locale, "connectionAttention", { setupCommand: "`/speech setup`" });
   }
   await replyToMessage(
     env.DISCORD_TOKEN,
@@ -152,9 +156,9 @@ async function sendTerminalError(job: VoiceMessageJob, env: Env, error: unknown)
   );
 }
 
-export function splitTranscript(text: string): string[] {
+export function splitTranscript(text: string, locale: DiscordLocale = DEFAULT_LOCALE): string[] {
   let remaining = text.trim();
-  if (!remaining) return ["No speech was detected."];
+  if (!remaining) return [translate(locale, "noSpeech")];
   const chunks: string[] = [];
   while (remaining.length > DISCORD_MESSAGE_LIMIT) {
     const window = remaining.slice(0, DISCORD_MESSAGE_LIMIT + 1);
