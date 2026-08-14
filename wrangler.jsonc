@@ -16,7 +16,7 @@
 	},
 	"vars": {
 		"ALLMODELS_BASE_URL": "https://api.allmodels.io",
-		"ALLMODELS_STT_MODEL": "deepgram/nova-3",
+		"ALLMODELS_STT_MODEL": "assemblyai/universal-3-5-pro-preview",
 		"GATEWAY_SHARD_COUNT": "auto",
 		"MAX_AUDIO_BYTES": "26214400",
 		"MAX_AUDIO_DURATION_SECONDS": "1200"

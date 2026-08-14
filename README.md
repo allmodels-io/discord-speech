@@ -138,7 +138,7 @@ Secret values are entered with `wrangler secret put` in production and placed in
 | `DISCORD_GATEWAY` | yes | — | Gateway shard Durable Object namespace |
 | `TRANSCRIPTION_QUEUE` | yes | — | Queue producer binding |
 | `ALLMODELS_BASE_URL` | yes | `https://api.allmodels.io` | AllModels API origin |
-| `ALLMODELS_STT_MODEL` | yes | `deepgram/nova-3` | Default STT model until a server chooses one with `/speech model` |
+| `ALLMODELS_STT_MODEL` | yes | `assemblyai/universal-3-5-pro-preview` | Default STT model until a server chooses one with `/speech model` |
 | `GATEWAY_SHARD_COUNT` | yes | `auto` | Discord recommended shard count, or an explicit positive integer |
 | `MAX_AUDIO_BYTES` | yes | `26214400` | Maximum downloaded voice-message size |
 | `MAX_AUDIO_DURATION_SECONDS` | yes | `1200` | Maximum voice-message duration |
