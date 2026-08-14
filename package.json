@@ -1,0 +1,30 @@
+{
+  "name": "allmodels-discord-transcriber",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Cloudflare-native Discord voice-message transcription with Workers, Durable Objects, D1, Queues, and AllModels.io.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "wrangler deploy --dry-run",
+    "check": "tsc --noEmit && wrangler types --check",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "deploy:dry-run": "wrangler deploy --dry-run",
+    "types": "wrangler types",
+    "db:migrate:local": "wrangler d1 migrations apply discord-speech --local",
+    "db:migrate:remote": "wrangler d1 migrations apply discord-speech --remote",
+    "register-commands": "node --env-file-if-exists=.env.discord --env-file-if-exists=.dev.vars --import tsx scripts/register-commands.ts",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "0.21.3",
+    "@types/node": "^22.19.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "vitest": "4.1.10",
+    "wrangler": "4.123.0"
+  }
+}

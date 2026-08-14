@@ -1,0 +1,80 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "discord-speech",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-08-14",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"secrets": {
+		"required": [
+			"DISCORD_APPLICATION_ID",
+			"DISCORD_PUBLIC_KEY",
+			"DISCORD_TOKEN",
+			"BOT_ENCRYPTION_KEY"
+		]
+	},
+	"vars": {
+		"ALLMODELS_BASE_URL": "https://api.allmodels.io",
+		"ALLMODELS_STT_MODEL": "deepgram/nova-3",
+		"GATEWAY_SHARD_COUNT": "auto",
+		"MAX_AUDIO_BYTES": "26214400",
+		"MAX_AUDIO_DURATION_SECONDS": "1200"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "discord-speech",
+			"migrations_dir": "migrations",
+			"database_id": "73757024-b87f-42e8-97f1-e7602e613e23"
+		}
+	],
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "DISCORD_GATEWAY",
+				"class_name": "DiscordGatewayShard"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": [
+				"DiscordGatewayShard"
+			]
+		}
+	],
+	"queues": {
+		"producers": [
+			{
+				"binding": "TRANSCRIPTION_QUEUE",
+				"queue": "discord-speech-transcriptions"
+			}
+		],
+		"consumers": [
+			{
+				"queue": "discord-speech-transcriptions",
+				"max_batch_size": 5,
+				"max_batch_timeout": 5,
+				"max_retries": 4,
+				"dead_letter_queue": "discord-speech-transcriptions-dlq"
+			}
+		]
+	},
+	"triggers": {
+		"crons": [
+			"* * * * *"
+		]
+	},
+	"observability": {
+		"enabled": true,
+		"logs": {
+			"head_sampling_rate": 1
+		},
+		"traces": {
+			"enabled": true,
+			"head_sampling_rate": 0.05
+		}
+	}
+}
