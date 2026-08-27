@@ -1,4 +1,4 @@
-# Discord Speech by AllModels
+# Discord Speech — Automatic Voice Message Transcription
 
 <p align="center">
   <img src="./assets/discord-speech-banner.svg" alt="AllModels and Discord — Voice messages, now readable" width="100%">
@@ -10,11 +10,13 @@
   </a>
 </p>
 
-<p align="center"><strong>Turn every Discord voice message into a readable reply—automatically.</strong></p>
+<p align="center"><strong>An open-source Discord speech-to-text bot powered by AllModels.</strong></p>
 
-## Voice messages without stopping the conversation
+<p align="center">Turn every Discord voice message into a readable text reply—automatically.</p>
 
-Voice messages are convenient to send, but they are not always convenient to hear. You might be in a meeting, on a train, using Discord without headphones, or simply trying to catch up quickly.
+## Automatic Discord voice message transcription
+
+Discord Speech is a Discord transcription bot that converts voice notes and voice messages into text. Voice messages are convenient to send, but they are not always convenient to hear. You might be in a meeting, on a train, using Discord without headphones, or simply trying to catch up quickly.
 
 Discord Speech listens for voice messages posted in your server and replies with a written transcript. There is nothing new for members to learn: they send voice messages exactly as they do today, and the bot makes them readable for everyone else.
 
@@ -25,6 +27,10 @@ Discord Speech listens for voice messages posted in your server and replies with
 3. A readable transcript appears as a reply to the original message.
 
 That is it. No special recording command and no need to invite the bot into a voice channel.
+
+<p align="center">
+  <img src="./assets/discord-speech-demo.png" alt="Discord Speech automatically transcribes a Discord voice message into a readable text reply" width="100%">
+</p>
 
 ## Get started in a minute
 
